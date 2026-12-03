@@ -7,10 +7,10 @@ void main() {
   group('VaultService PBKDF2 + AES-256-GCM backup crypto', () {
     test('encrypts and decrypts backup payload preserving data', () {
       final sampleData = <String, dynamic>{
-        'mandagrana.v1.secret':
+        'mandagrana.v1.skHex':
             '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
         'mandagrana.v1.profile': {'name': 'Maria'},
-        'mandagrana.v1.proofs:https://mint.example.com': [
+        'mandagrana.v1.proofs.https://mint.example.com': [
           {'id': '009a1f293253e41e', 'amount': 16, 'secret': 's1', 'C': '02aa'},
         ],
       };
@@ -29,7 +29,7 @@ void main() {
         encrypted,
         password: 'MinhaSenhaForte!99',
       );
-      expect(restored['mandagrana.v1.secret'], sampleData['mandagrana.v1.secret']);
+      expect(restored['mandagrana.v1.skHex'], sampleData['mandagrana.v1.skHex']);
       expect((restored['mandagrana.v1.profile'] as Map)['name'], 'Maria');
     });
 
@@ -37,14 +37,14 @@ void main() {
       expect(
         () => VaultService.encryptBackupPayload(
           password: '123',
-          backupData: {'mandagrana.v1.secret': 'abc'},
+          backupData: {'mandagrana.v1.skHex': 'abc'},
         ),
         throwsException,
       );
 
       final encrypted = VaultService.encryptBackupPayload(
         password: 'SenhaCorreta123',
-        backupData: {'mandagrana.v1.secret': 'abc'},
+        backupData: {'mandagrana.v1.skHex': 'abc'},
       );
 
       expect(
