@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:nostr/nostr.dart';
+import 'package:nostr/nostr.dart' hide Contact;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -385,7 +385,7 @@ class NostrService {
 
           ch.sink.add(Request(subscriptionId: subId, filters: [filter]).serialize());
           await done.future.timeout(maxWait, onTimeout: () {});
-          ch.sink.add(Close(subscriptionId: subId).serialize());
+          ch.sink.add(Close(subId).serialize());
           await sub.cancel();
         } catch (_) {
           // ignore unreachable relay
