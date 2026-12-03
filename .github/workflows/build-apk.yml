@@ -78,6 +78,7 @@ jobs:
           BUILD_GRADLE=$(find android/app -maxdepth 1 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)
           if [ -n "$BUILD_GRADLE" ]; then
             if [[ "$BUILD_GRADLE" == *.kts ]]; then
+              sed -i 's/compileSdk = .*/compileSdk = 37/' "$BUILD_GRADLE"
               sed -i 's/minSdk = .*/minSdk = 23/' "$BUILD_GRADLE"
               if ! grep -q "isCoreLibraryDesugaringEnabled" "$BUILD_GRADLE"; then
                 sed -i '/compileOptions {/a \        isCoreLibraryDesugaringEnabled = true' "$BUILD_GRADLE"
@@ -86,6 +87,8 @@ jobs:
                 printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> "$BUILD_GRADLE"
               fi
             else
+              sed -i 's/compileSdkVersion .*/compileSdkVersion 37/' "$BUILD_GRADLE"
+              sed -i 's/compileSdk .*/compileSdk 37/' "$BUILD_GRADLE"
               sed -i 's/minSdkVersion .*/minSdkVersion 23/' "$BUILD_GRADLE"
               if ! grep -q "coreLibraryDesugaringEnabled" "$BUILD_GRADLE"; then
                 sed -i '/compileOptions {/a \        coreLibraryDesugaringEnabled true' "$BUILD_GRADLE"
