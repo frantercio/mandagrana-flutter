@@ -102,7 +102,7 @@ jobs:
           ROOT_GRADLE=$(find android -maxdepth 1 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)
           if [ -n "$ROOT_GRADLE" ]; then
             if [[ "$ROOT_GRADLE" == *.kts ]]; then
-              printf '\nsubprojects {\n    tasks.configureEach {\n        if (name.contains("lintVital", ignoreCase = true)) {\n            isEnabled = false\n        }\n    }\n}\n' >> "$ROOT_GRADLE"
+              printf '\nsubprojects {\n    tasks.configureEach {\n        if (name.contains("lintVital", ignoreCase = true)) {\n            enabled = false\n        }\n    }\n}\n' >> "$ROOT_GRADLE"
             else
               printf '\nsubprojects {\n    tasks.configureEach {\n        if (name.toLowerCase().contains("lintvital")) {\n            enabled = false\n        }\n    }\n}\n' >> "$ROOT_GRADLE"
             fi
