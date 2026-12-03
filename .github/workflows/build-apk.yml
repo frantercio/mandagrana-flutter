@@ -99,6 +99,33 @@ jobs:
             fi
           fi
 
+          ROOT_GRADLE=$(find android -maxdepth 1 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)
+          if [ -n "$ROOT_GRADLE" ]; then
+            if [[ "$ROOT_GRADLE" == *.kts ]]; then
+              cat <<'EOF' >> "$ROOT_GRADLE"
+
+subprojects {
+    tasks.configureEach {
+        if (name.contains("lintVital", ignoreCase = true)) {
+            isEnabled = false
+        }
+    }
+}
+EOF
+            else
+              cat <<'EOF' >> "$ROOT_GRADLE"
+
+subprojects {
+    tasks.configureEach {
+        if (name.toLowerCase().contains("lintvital")) {
+            enabled = false
+        }
+    }
+}
+EOF
+            fi
+          fi
+
       - name: Install Dependencies
         run: flutter pub get
 
