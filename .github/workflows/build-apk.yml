@@ -1,0 +1,131 @@
+name: Build Flutter Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build MandaGrana Flutter APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android Platform Files
+        run: |
+          if [ ! -d "android" ]; then
+            mkdir -p /tmp/fl_tpl
+            flutter create --platforms android --org com.mandagrana --project-name mandagrana_flutter /tmp/fl_tpl
+            cp -r /tmp/fl_tpl/android ./android
+            rm -rf /tmp/fl_tpl
+          fi
+
+      - name: Configure Android Manifest & MainActivity
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/android:label="mandagrana_flutter"/android:label="MandaGrana"/' "$MANIFEST"
+          if grep -q 'android:allowBackup="true"' "$MANIFEST"; then
+            sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$MANIFEST"
+          elif ! grep -q 'android:allowBackup=' "$MANIFEST"; then
+            sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
+          fi
+          for PERM in INTERNET CAMERA POST_NOTIFICATIONS VIBRATE USE_BIOMETRIC USE_FINGERPRINT; do
+            if ! grep -q "android.permission.$PERM" "$MANIFEST"; then
+              sed -i "/<application/i \    <uses-permission android:name=\"android.permission.$PERM\" />" "$MANIFEST"
+            fi
+          done
+
+          MAIN_ACT=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_ACT" ]; then
+            if [[ "$MAIN_ACT" == *.kt ]]; then
+              cat <<'EOF' > "$MAIN_ACT"
+          package com.mandagrana.mandagrana_flutter
+
+          import io.flutter.embedding.android.FlutterFragmentActivity
+
+          class MainActivity : FlutterFragmentActivity()
+          EOF
+            else
+              cat <<'EOF' > "$MAIN_ACT"
+          package com.mandagrana.mandagrana_flutter;
+
+          import io.flutter.embedding.android.FlutterFragmentActivity;
+
+          public class MainActivity extends FlutterFragmentActivity {
+          }
+          EOF
+            fi
+          fi
+
+          BUILD_GRADLE=$(find android/app -maxdepth 1 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)
+          if [ -n "$BUILD_GRADLE" ]; then
+            if [[ "$BUILD_GRADLE" == *.kts ]]; then
+              sed -i 's/minSdk = .*/minSdk = 23/' "$BUILD_GRADLE"
+              if ! grep -q "isCoreLibraryDesugaringEnabled" "$BUILD_GRADLE"; then
+                sed -i '/compileOptions {/a \        isCoreLibraryDesugaringEnabled = true' "$BUILD_GRADLE"
+              fi
+              if ! grep -q "desugar_jdk_libs" "$BUILD_GRADLE"; then
+                printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> "$BUILD_GRADLE"
+              fi
+            else
+              sed -i 's/minSdkVersion .*/minSdkVersion 23/' "$BUILD_GRADLE"
+              if ! grep -q "coreLibraryDesugaringEnabled" "$BUILD_GRADLE"; then
+                sed -i '/compileOptions {/a \        coreLibraryDesugaringEnabled true' "$BUILD_GRADLE"
+              fi
+              if ! grep -q "desugar_jdk_libs" "$BUILD_GRADLE"; then
+                printf '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> "$BUILD_GRADLE"
+              fi
+            fi
+          fi
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart Code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Unit Tests
+        run: flutter test
+
+      - name: Build Android APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk MandaGrana-Flutter.apk
+
+      - name: Upload APK as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MandaGrana-Flutter-APK
+          path: MandaGrana-Flutter.apk
+          retention-days: 30
+
+      - name: Create GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: MandaGrana Flutter v1.0.${{ github.run_number }}
+          body: |
+            ## MandaGrana Flutter - APK Android
+
+            Aplicativo nativo Flutter compilado automaticamente via GitHub Actions.
+          files: MandaGrana-Flutter.apk
+          token: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true

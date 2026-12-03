@@ -1,0 +1,38 @@
+name: mandagrana_flutter
+description: MandaGrana - Sistema simples de transferência de dinheiro, Pix e ecash em Flutter para Android.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cbor: ^6.5.4
+  convert: ^3.1.2
+  crypto: ^3.0.8
+  dostr_secp256k1: ^0.1.0
+  flutter_local_notifications: ^23.0.4
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
+  image_picker: ^1.2.4
+  intl: ^0.20.3
+  local_auth: ^3.0.2
+  mobile_scanner: ^7.5.0
+  nostr: ^2.0.0
+  path_provider: ^2.1.6
+  pointycastle: ^4.0.0
+  qr_flutter: ^4.1.0
+  share_plus: ^13.3.1
+  shared_preferences: ^2.5.6
+  uuid: ^4.6.0
+  web_socket_channel: ^3.0.3
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
