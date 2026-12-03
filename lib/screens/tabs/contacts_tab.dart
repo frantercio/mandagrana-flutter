@@ -279,7 +279,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 border: Border.all(color: const Color(0xFFE5E7EB)),
               ),
               child: ListTile(
-                leading: AvatarBadge(name: ct.name),
+                leading: AvatarBadge(name: ct.name, picture: ct.picture),
                 title: Text(ct.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(
                   NostrService.shortAccountCode(ct.accountCode),
@@ -332,7 +332,7 @@ class _ContactsTabState extends State<ContactsTab> {
               ),
               child: ListTile(
                 onTap: () => _openChatSheet(ct),
-                leading: AvatarBadge(name: ct.name),
+                leading: AvatarBadge(name: ct.name, picture: ct.picture),
                 title: Row(
                   children: [
                     Flexible(
@@ -462,7 +462,11 @@ class _ContactChatSheetState extends State<_ContactChatSheet> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    AvatarBadge(name: widget.contact.name, size: 40),
+                    AvatarBadge(
+                      name: widget.contact.name,
+                      picture: widget.contact.picture,
+                      size: 40,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(

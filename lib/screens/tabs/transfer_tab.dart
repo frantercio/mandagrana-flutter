@@ -379,7 +379,7 @@ class _TransferTabState extends State<TransferTab> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        AvatarBadge(name: contact.name, size: 38),
+                        AvatarBadge(name: contact.name, picture: contact.picture, size: 38),
                         const SizedBox(height: 4),
                         Text(
                           contact.name,

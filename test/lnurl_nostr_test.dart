@@ -53,5 +53,28 @@ void main() {
       final p3 = NostrService.parseRecipientInput('joao@carteira.org');
       expect(p3.externalHandle, 'joao@carteira.org');
     });
+
+    test('validates safe HTTPS and compact raster data URI profile pictures', () {
+      expect(
+        NostrService.sanitizeProfileImage('https://example.com/avatar.jpg'),
+        'https://example.com/avatar.jpg',
+      );
+      expect(
+        NostrService.sanitizeProfileImage('data:image/jpeg;base64,/9j/4AAQ'),
+        'data:image/jpeg;base64,/9j/4AAQ',
+      );
+      expect(
+        NostrService.sanitizeProfileImage('http://example.com/avatar.jpg'),
+        isNull,
+      );
+      expect(
+        NostrService.sanitizeProfileImage('data:image/svg+xml;base64,PHN2Zz4='),
+        isNull,
+      );
+      expect(
+        NostrService.sanitizeProfileImage('https://127.0.0.1/avatar.png'),
+        isNull,
+      );
+    });
   });
 }

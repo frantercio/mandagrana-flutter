@@ -549,7 +549,7 @@ class _DepositSheetState extends State<DepositSheet> {
                             ),
                             child: Row(
                               children: [
-                                AvatarBadge(name: ex.name, size: 38),
+                                AvatarBadge(name: ex.name, picture: ex.picture, size: 38),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(

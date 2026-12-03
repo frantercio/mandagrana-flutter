@@ -405,10 +405,19 @@ class NostrService {
 
   // ---- Profiles & Discovery ----
 
-  static String? _sanitizeHttpsImage(dynamic raw) {
-    if (raw is! String || raw.trim().isEmpty) return null;
+  static String? sanitizeProfileImage(dynamic raw) {
+    if (raw is! String) return null;
+    final clean = raw.trim();
+    if (clean.isEmpty) return null;
+    final dataMatch = RegExp(
+      r'^data:image/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$',
+      caseSensitive: false,
+    ).firstMatch(clean);
+    if (dataMatch != null) {
+      return clean.length <= 96000 ? clean : null;
+    }
     try {
-      return LnurlService.assertSafeHttpsUrl(raw.trim()).toString();
+      return LnurlService.assertSafeHttpsUrl(clean).toString();
     } catch (_) {
       return null;
     }
@@ -432,7 +441,7 @@ class NostrService {
       final name = (display != null && display.isNotEmpty)
           ? display
           : ((nameVal != null && nameVal.isNotEmpty) ? nameVal : 'Usuário da rede');
-      final picture = _sanitizeHttpsImage(raw['picture']);
+      final picture = sanitizeProfileImage(raw['picture']);
       final lud16 = raw['lud16']?.toString().trim();
       final pixKey = _sanitizePixKey(raw['mandagrana_pix']);
       final acceptsPix = pixKey != null && raw['mandagrana_pix_ok'] == true;

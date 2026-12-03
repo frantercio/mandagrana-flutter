@@ -1,13 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../models/app_models.dart';
 import '../../services/app_lock_service.dart';
 import '../../services/currency_service.dart';
+import '../../services/lnurl_service.dart';
 import '../../services/nostr_service.dart';
 import '../../services/notification_service.dart';
 import '../../state/app_controller.dart';
@@ -129,6 +133,171 @@ class _AccountTabState extends State<AccountTab> {
     } finally {
       if (mounted) setState(() => _savingProfile = false);
     }
+  }
+
+  Future<void> _applyPictureUpdate(String? nextPicture, String noticeText) async {
+    final id = widget.controller.identity;
+    if (id == null) return;
+    final updated = nextPicture == null
+        ? widget.controller.profile.copyWith(clearPicture: true)
+        : widget.controller.profile.copyWith(picture: nextPicture);
+    await widget.controller.updateProfile(updated);
+    unawaited(
+      widget.controller.nostr.publishMyProfile(id.skHex, updated).catchError((_) {}),
+    );
+    widget.controller.showNotice(noticeText);
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final xfile = await picker.pickImage(
+        source: source,
+        maxWidth: 256,
+        maxHeight: 256,
+        imageQuality: 78,
+      );
+      if (xfile == null) return;
+      final bytes = await xfile.readAsBytes();
+      final ext = xfile.path.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
+      final dataUri = 'data:image/$ext;base64,${base64Encode(bytes)}';
+      if (dataUri.length > 96000) {
+        widget.controller.showNotice(
+          'A imagem selecionada ficou grande demais. Escolha outra menor.',
+        );
+        return;
+      }
+      await _applyPictureUpdate(dataUri, 'Foto de perfil atualizada!');
+    } catch (_) {
+      widget.controller.showNotice('Não foi possível acessar a imagem.');
+    }
+  }
+
+  Future<void> _setPhotoFromUrl() async {
+    final ctrl = TextEditingController(
+      text: (widget.controller.profile.picture?.startsWith('https://') ?? false)
+          ? widget.controller.profile.picture!
+          : '',
+    );
+    String? errMsg;
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Link da foto'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: ctrl,
+                decoration: const InputDecoration(
+                  labelText: 'URL segura (https://...)',
+                  hintText: 'https://...',
+                ),
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(errMsg!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12.5)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                try {
+                  final safe = LnurlService.assertSafeHttpsUrl(ctrl.text.trim()).toString();
+                  Navigator.of(ctx).pop(safe);
+                } catch (e) {
+                  setDlg(() => errMsg = e.toString().replaceFirst('Exception: ', ''));
+                }
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (url != null && mounted) {
+      await _applyPictureUpdate(url, 'Foto de perfil atualizada!');
+    }
+  }
+
+  Future<void> _openPhotoOptions() async {
+    final hasPic = (widget.controller.profile.picture ?? '').isNotEmpty;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD1D5DB),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Foto do perfil',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: Color(0xFF00A86B)),
+              title: const Text('Escolher da galeria'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(_pickPhoto(ImageSource.gallery));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: Color(0xFF00A86B)),
+              title: const Text('Tirar foto com a câmera'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(_pickPhoto(ImageSource.camera));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.link_rounded, color: Color(0xFF00A86B)),
+              title: const Text('Colar link de imagem (HTTPS)'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(_setPhotoFromUrl());
+              },
+            ),
+            if (hasPic)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Color(0xFFDC2626)),
+                title: const Text(
+                  'Remover foto',
+                  style: TextStyle(color: Color(0xFFDC2626)),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_applyPictureUpdate(null, 'Foto de perfil removida.'));
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _revealRecoverySecret() async {
@@ -416,33 +585,81 @@ class _AccountTabState extends State<AccountTab> {
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: const Color(0xFFE5E7EB)),
           ),
-          child: Row(
+          child: Column(
             children: [
-              AvatarBadge(name: c.profile.name, size: 52),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      c.profile.name,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              Row(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(32),
+                    onTap: _openPhotoOptions,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        AvatarBadge(
+                          name: c.profile.name,
+                          picture: c.profile.picture,
+                          size: 60,
+                        ),
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00A86B),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt_rounded,
+                              size: 13,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      NostrService.shortAccountCode(accountCode),
-                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7280)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.profile.name,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          NostrService.shortAccountCode(accountCode),
+                          style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7280)),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: accountCode));
+                      c.showNotice('Código da conta copiado!');
+                    },
+                    icon: const Icon(Icons.copy),
+                    tooltip: 'Copiar código da conta',
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: accountCode));
-                  c.showNotice('Código da conta copiado!');
-                },
-                icon: const Icon(Icons.copy),
-                tooltip: 'Copiar código da conta',
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _openPhotoOptions,
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 17),
+                  label: Text(
+                    (c.profile.picture ?? '').isNotEmpty
+                        ? 'Alterar foto do perfil'
+                        : 'Colocar foto no perfil',
+                  ),
+                ),
               ),
             ],
           ),

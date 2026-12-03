@@ -588,7 +588,7 @@ class _PayExternalSheetState extends State<PayExternalSheet> {
                           ),
                           child: Row(
                             children: [
-                              AvatarBadge(name: ex.name, size: 34),
+                              AvatarBadge(name: ex.name, picture: ex.picture, size: 34),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(

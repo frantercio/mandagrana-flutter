@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/app_models.dart';
 import '../../services/currency_service.dart';
 import '../../state/app_controller.dart';
+import '../../widgets/avatar_badge.dart';
 import '../../widgets/deposit_sheet.dart';
 import '../../widgets/pay_external_sheet.dart';
 import '../../widgets/pix_requests_sheet.dart';
@@ -140,15 +141,26 @@ class _HomeTabState extends State<HomeTab> {
               children: [
                 Row(
                   children: [
-                    Text(
-                      'Olá, ${c.profile.name}',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                    AvatarBadge(
+                      name: c.profile.name,
+                      picture: c.profile.picture,
+                      size: 34,
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
+                      foregroundColor: Colors.white,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Olá, ${c.profile.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.94),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    const Spacer(),
                     IconButton(
                       onPressed: c.toggleHideBalance,
                       padding: EdgeInsets.zero,
