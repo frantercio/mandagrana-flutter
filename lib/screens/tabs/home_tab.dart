@@ -503,50 +503,53 @@ class _HomeTabState extends State<HomeTab> {
               final brlVal = tx.amountBrlSnapshot > 0
                   ? tx.amountBrlSnapshot
                   : CurrencyService.unitsToBrl(tx.amountUnits, c.brlRate);
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE5E7EB)),
-                ),
-                child: ListTile(
-                  onTap: () => showReceiptSheet(
-                    context,
-                    tx: tx,
-                    ownerName: c.profile.name,
-                    brlRate: c.brlRate,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: Color(0xFFE5E7EB)),
                   ),
-                  leading: CircleAvatar(
-                    backgroundColor:
-                        incoming ? const Color(0xFFE6F7F0) : const Color(0xFFF3F4F6),
-                    child: Icon(
-                      incoming ? Icons.south_west : Icons.north_east,
-                      color: incoming ? const Color(0xFF00A86B) : const Color(0xFF374151),
-                      size: 20,
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    onTap: () => showReceiptSheet(
+                      context,
+                      tx: tx,
+                      ownerName: c.profile.name,
+                      brlRate: c.brlRate,
                     ),
-                  ),
-                  title: Text(
-                    _txTitle(tx),
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    [
-                      CurrencyService.formatDateTime(tx.createdAt),
-                      if (tx.memo != null && tx.memo!.isNotEmpty) tx.memo!,
-                    ].join(' • '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7280)),
-                  ),
-                  trailing: Text(
-                    '${incoming ? '+' : '-'} ${CurrencyService.formatBrl(brlVal)}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14.5,
-                      color: incoming ? const Color(0xFF00A86B) : const Color(0xFF111827),
+                    leading: CircleAvatar(
+                      backgroundColor:
+                          incoming ? const Color(0xFFE6F7F0) : const Color(0xFFF3F4F6),
+                      child: Icon(
+                        incoming ? Icons.south_west : Icons.north_east,
+                        color: incoming ? const Color(0xFF00A86B) : const Color(0xFF374151),
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(
+                      _txTitle(tx),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      [
+                        CurrencyService.formatDateTime(tx.createdAt),
+                        if (tx.memo != null && tx.memo!.isNotEmpty) tx.memo!,
+                      ].join(' • '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7280)),
+                    ),
+                    trailing: Text(
+                      '${incoming ? '+' : '-'} ${CurrencyService.formatBrl(brlVal)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        color: incoming ? const Color(0xFF00A86B) : const Color(0xFF111827),
+                      ),
                     ),
                   ),
                 ),

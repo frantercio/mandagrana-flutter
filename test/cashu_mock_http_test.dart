@@ -73,7 +73,7 @@ void main() {
       var quotePaid = true;
       final mockClient = MockClient((req) async {
         final path = req.url.path;
-        if (path == '/v1/keys') {
+        if (path.endsWith('/v1/keys')) {
           return http.Response(
             jsonEncode({
               'keysets': [
@@ -83,7 +83,7 @@ void main() {
             200,
           );
         }
-        if (path == '/v1/keysets') {
+        if (path.endsWith('/v1/keysets')) {
           return http.Response(
             jsonEncode({
               'keysets': [
@@ -93,7 +93,7 @@ void main() {
             200,
           );
         }
-        if (path == '/v1/mint/quote/bolt11') {
+        if (path.endsWith('/v1/mint/quote/bolt11')) {
           return http.Response(
             jsonEncode({
               'quote': 'q-test-1',
@@ -104,19 +104,19 @@ void main() {
             200,
           );
         }
-        if (path == '/v1/mint/quote/bolt11/q-test-1') {
+        if (path.contains('/v1/mint/quote/bolt11/')) {
           return http.Response(
             jsonEncode({'state': quotePaid ? 'PAID' : 'UNPAID', 'paid': quotePaid}),
             200,
           );
         }
-        if (path == '/v1/mint/bolt11') {
+        if (path.endsWith('/v1/mint/bolt11')) {
           final body = jsonDecode(req.body) as Map<String, dynamic>;
           final sigs = signOutputs(body['outputs'] as List<dynamic>);
           quotePaid = false;
           return http.Response(jsonEncode({'signatures': sigs}), 200);
         }
-        if (path == '/v1/swap') {
+        if (path.endsWith('/v1/swap')) {
           final body = jsonDecode(req.body) as Map<String, dynamic>;
           final sigs = signOutputs(body['outputs'] as List<dynamic>);
           return http.Response(jsonEncode({'signatures': sigs}), 200);

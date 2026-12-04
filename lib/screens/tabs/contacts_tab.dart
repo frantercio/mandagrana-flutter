@@ -271,26 +271,29 @@ class _ContactsTabState extends State<ContactsTab> {
           ),
           const SizedBox(height: 8),
           ..._networkResults.map((ct) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-              ),
-              child: ListTile(
-                leading: AvatarBadge(name: ct.name, picture: ct.picture),
-                title: Text(ct.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(
-                  NostrService.shortAccountCode(ct.accountCode),
-                  style: const TextStyle(fontSize: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFE5E7EB)),
                 ),
-                trailing: TextButton(
-                  onPressed: () async {
-                    await c.saveContact(ct);
-                    c.showNotice('${ct.name} salvo nos contatos!');
-                  },
-                  child: const Text('Salvar'),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: AvatarBadge(name: ct.name, picture: ct.picture),
+                  title: Text(ct.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                    NostrService.shortAccountCode(ct.accountCode),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await c.saveContact(ct);
+                      c.showNotice('${ct.name} salvo nos contatos!');
+                    },
+                    child: const Text('Salvar'),
+                  ),
                 ),
               ),
             );
@@ -323,14 +326,16 @@ class _ContactsTabState extends State<ContactsTab> {
           )
         else
           ...localFiltered.map((ct) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-              ),
-              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFE5E7EB)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
                 onTap: () => _openChatSheet(ct),
                 leading: AvatarBadge(name: ct.name, picture: ct.picture),
                 title: Row(
@@ -443,6 +448,7 @@ class _ContactsTabState extends State<ContactsTab> {
                     ),
                   ],
                 ),
+              ),
               ),
             );
           }),

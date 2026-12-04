@@ -52,6 +52,7 @@ void main() {
       expect(find.text('Adicionar foto (opcional)'), findsOneWidget);
 
       // Tentar criar sem nome
+      await tester.ensureVisible(find.text('Criar minha conta'));
       await tester.tap(find.text('Criar minha conta'));
       await tester.pump();
       expect(
@@ -60,6 +61,7 @@ void main() {
       );
 
       // Trocar para aba Backup
+      await tester.ensureVisible(find.text('Backup'));
       await tester.tap(find.text('Backup'));
       await tester.pumpAndSettle();
       expect(find.text('Escolher arquivo .json do celular'), findsOneWidget);
