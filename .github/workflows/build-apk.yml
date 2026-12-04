@@ -53,6 +53,40 @@ jobs:
             fi
           done
 
+          # Ícone adaptativo MandaGrana + Splash Screen verde (#00A86B)
+          RES_DIR="android/app/src/main/res"
+          mkdir -p "$RES_DIR/values" "$RES_DIR/drawable" "$RES_DIR/drawable-v21" "$RES_DIR/mipmap-anydpi-v26"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#00A86B</color>\n</resources>\n' > "$RES_DIR/values/colors.xml"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="108dp"\n    android:height="108dp"\n    android:viewportWidth="108"\n    android:viewportHeight="108">\n    <path\n        android:fillColor="#FFFFFF"\n        android:pathData="M34,36 C30.69,36 28,38.69 28,42 L28,66 C28,69.31 30.69,72 34,72 L72,72 C75.31,72 78,69.31 78,66 L78,44 C78,40.69 75.31,38 72,38 L34,38 Z M66,51 C68.21,51 70,52.79 70,55 C70,57.21 68.21,59 66,59 C63.79,59 62,57.21 62,55 C62,52.79 63.79,51 66,51 Z" />\n    <path\n        android:fillColor="#E6F7F0"\n        android:pathData="M34,34 L68,34 C70.21,34 72,35.79 72,38 L34,38 C31.79,38 30,36.21 30,34 C30,34 31.79,34 34,34 Z" />\n</vector>\n' > "$RES_DIR/drawable/ic_launcher_foreground.xml"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n</adaptive-icon>\n' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
+          cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/ic_launcher_background" />\n    <item>\n        <bitmap android:gravity="center" android:src="@mipmap/ic_launcher" />\n    </item>\n</layer-list>\n' > "$RES_DIR/drawable/launch_background.xml"
+          cp "$RES_DIR/drawable/launch_background.xml" "$RES_DIR/drawable-v21/launch_background.xml"
+          python3 -c '
+          import os, struct, zlib
+          def write_icon(path, size):
+              rows = []
+              for y in range(size):
+                  row = bytearray([0])
+                  for x in range(size):
+                      nx, ny = (x + 0.5) / size, (y + 0.5) / size
+                      in_wallet = 0.24 <= nx <= 0.76 and 0.32 <= ny <= 0.68
+                      in_dot = (nx - 0.65) ** 2 + (ny - 0.50) ** 2 <= 0.055 ** 2
+                      if in_wallet and not in_dot:
+                          row.extend((255, 255, 255, 255))
+                      else:
+                          row.extend((0, 168, 107, 255))
+                  rows.append(bytes(row))
+              raw = b"".join(rows)
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              open(path, "wb").write(png)
+          for d, s in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
+              write_icon(f"android/app/src/main/res/mipmap-{d}/ic_launcher.png", s)
+          '
+
           MAIN_ACT=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -n 1)
           if [ -n "$MAIN_ACT" ]; then
             if [[ "$MAIN_ACT" == *.kt ]]; then

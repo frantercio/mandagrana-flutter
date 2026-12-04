@@ -1041,121 +1041,12 @@ class CashuService {
 
       Object? lastErr;
       for (final mintUrl in mints) {
-        final allProofs = vault.getProofs(mintUrl);
-        final available = sumProofs(allProofs);
         try {
-          final quoteRes = await _client
-              .post(
-                Uri.parse('$mintUrl/v1/melt/quote/bolt11'),
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode({'request': clean, 'unit': 'sat'}),
-              )
-              .timeout(const Duration(seconds: 12));
-          if (quoteRes.statusCode != 200) {
-            throw Exception('Cobrança externa não aceita pelo servidor.');
-          }
-          final quote = jsonDecode(quoteRes.body) as Map<String, dynamic>;
-          final quoteAmount = (quote['amount'] as num).toInt();
-          final feeReserve = (quote['fee_reserve'] as num?)?.toInt() ?? 0;
-          final quoteId = quote['quote'].toString();
-
-          if (expectedUnits != null && quoteAmount != expectedUnits) {
-            throw Exception(
-              'O valor da cobrança externa não confere com o valor digitado. Pagamento cancelado.',
-            );
-          }
-
-          final need = quoteAmount + feeReserve;
-          if (available < need) {
-            lastErr = Exception(
-              'Saldo insuficiente. Precisa de cerca de ${CurrencyService.formatUnitsAsBrl(need)} (com reserva de taxa).',
-            );
-            continue;
-          }
-
-          // Isolate exact needed proofs before melting
-          final sel = _selectProofs(allProofs, need);
-          final selectedSum = sumProofs(sel.chosen);
-          final preChange = selectedSum - need;
-          final needAmounts = splitAmount(need);
-          final keepAmounts = preChange > 0 ? splitAmount(preChange) : const <int>[];
-
-          final swapped = await _swapProofs(
+          return await _meltBolt11OnMint(
             mintUrl: mintUrl,
-            inputs: sel.chosen,
-            targetAmounts: [...needAmounts, ...keepAmounts],
+            bolt11: clean,
+            expectedUnits: expectedUnits,
           );
-
-          final meltInputs = swapped.sublist(0, needAmounts.length);
-          final keepProofs = [...sel.remaining, ...swapped.sublist(needAmounts.length)];
-          await vault.setProofs(mintUrl, keepProofs);
-
-          final keysets = await fetchKeysets(mintUrl);
-          final activeKs = await _getActiveSatKeyset(mintUrl);
-          final blankCount = calculateBlankOutputsCount(feeReserve);
-          final blankOutputs = _buildBlindedOutputs(
-            activeKs,
-            List<int>.filled(blankCount, 1),
-          );
-
-          try {
-            final meltRes = await _client
-                .post(
-                  Uri.parse('$mintUrl/v1/melt/bolt11'),
-                  headers: {'Content-Type': 'application/json'},
-                  body: jsonEncode({
-                    'quote': quoteId,
-                    'inputs': meltInputs,
-                    if (blankOutputs.isNotEmpty)
-                      'outputs': blankOutputs.map((o) => o.toJson()).toList(),
-                  }),
-                )
-                .timeout(const Duration(seconds: 30));
-
-            if (meltRes.statusCode != 200) {
-              throw Exception('O pagamento externo não pôde ser concluído.');
-            }
-            final meltData = jsonDecode(meltRes.body) as Map<String, dynamic>;
-            final paid = meltData['paid'] == true ||
-                meltData['state']?.toString().toUpperCase() == 'PAID';
-            if (!paid) {
-              throw Exception('Pagamento externo não foi confirmado.');
-            }
-
-            final rawChange = meltData['change'] as List<dynamic>? ?? const [];
-            final changeProofs = rawChange.isEmpty
-                ? const <Map<String, dynamic>>[]
-                : _unblindList(
-                    rawSigs: rawChange,
-                    outputs: blankOutputs,
-                    keysets: keysets,
-                  );
-
-            if (changeProofs.isNotEmpty) {
-              await vault.setProofs(
-                mintUrl,
-                [...vault.getProofs(mintUrl), ...changeProofs],
-              );
-            }
-            final feeUnits = max(0, sumProofs(meltInputs) - quoteAmount - sumProofs(changeProofs));
-            return (amountUnits: quoteAmount, feeUnits: feeUnits);
-          } catch (meltErr) {
-            // Try recovering isolated melt inputs if mint hasn't spent them
-            try {
-              final recovered = await _swapProofs(
-                mintUrl: mintUrl,
-                inputs: meltInputs,
-                targetAmounts: splitAmount(sumProofs(meltInputs)),
-              );
-              await vault.setProofs(
-                mintUrl,
-                [...vault.getProofs(mintUrl), ...recovered],
-              );
-            } catch (_) {
-              // already spent on mint side
-            }
-            rethrow;
-          }
         } catch (err) {
           lastErr = err;
         }
@@ -1164,5 +1055,209 @@ class CashuService {
       if (lastErr is Exception) throw lastErr;
       throw Exception('Não foi possível concluir o pagamento.');
     });
+  }
+
+  /// Executa melt Bolt11 em um servidor específico com isolamento de inputs e recuperação segura.
+  Future<({int amountUnits, int feeUnits})> _meltBolt11OnMint({
+    required String mintUrl,
+    required String bolt11,
+    int? expectedUnits,
+  }) async {
+    final allProofs = vault.getProofs(mintUrl);
+    final available = sumProofs(allProofs);
+    final quoteRes = await _client
+        .post(
+          Uri.parse('$mintUrl/v1/melt/quote/bolt11'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'request': bolt11, 'unit': 'sat'}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (quoteRes.statusCode != 200) {
+      throw Exception('Cobrança externa não aceita pelo servidor.');
+    }
+    final quote = jsonDecode(quoteRes.body) as Map<String, dynamic>;
+    final quoteAmount = (quote['amount'] as num).toInt();
+    final feeReserve = (quote['fee_reserve'] as num?)?.toInt() ?? 0;
+    final quoteId = quote['quote'].toString();
+
+    if (expectedUnits != null && quoteAmount != expectedUnits) {
+      throw Exception(
+        'O valor da cobrança externa não confere com o valor digitado. Pagamento cancelado.',
+      );
+    }
+
+    final need = quoteAmount + feeReserve;
+    if (available < need) {
+      throw Exception(
+        'Saldo insuficiente. Precisa de cerca de ${CurrencyService.formatUnitsAsBrl(need)} (com reserva de taxa).',
+      );
+    }
+
+    // Isolate exact needed proofs before melting
+    final sel = _selectProofs(allProofs, need);
+    final selectedSum = sumProofs(sel.chosen);
+    final preChange = selectedSum - need;
+    final needAmounts = splitAmount(need);
+    final keepAmounts = preChange > 0 ? splitAmount(preChange) : const <int>[];
+
+    final swapped = await _swapProofs(
+      mintUrl: mintUrl,
+      inputs: sel.chosen,
+      targetAmounts: [...needAmounts, ...keepAmounts],
+    );
+
+    final meltInputs = swapped.sublist(0, needAmounts.length);
+    final keepProofs = [...sel.remaining, ...swapped.sublist(needAmounts.length)];
+    await vault.setProofs(mintUrl, keepProofs);
+
+    final keysets = await fetchKeysets(mintUrl);
+    final activeKs = await _getActiveSatKeyset(mintUrl);
+    final blankCount = calculateBlankOutputsCount(feeReserve);
+    final blankOutputs = _buildBlindedOutputs(
+      activeKs,
+      List<int>.filled(blankCount, 1),
+    );
+
+    try {
+      final meltRes = await _client
+          .post(
+            Uri.parse('$mintUrl/v1/melt/bolt11'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'quote': quoteId,
+              'inputs': meltInputs,
+              if (blankOutputs.isNotEmpty)
+                'outputs': blankOutputs.map((o) => o.toJson()).toList(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (meltRes.statusCode != 200) {
+        throw Exception('O pagamento externo não pôde ser concluído.');
+      }
+      final meltData = jsonDecode(meltRes.body) as Map<String, dynamic>;
+      final paid = meltData['paid'] == true ||
+          meltData['state']?.toString().toUpperCase() == 'PAID';
+      if (!paid) {
+        throw Exception('Pagamento externo não foi confirmado.');
+      }
+
+      final rawChange = meltData['change'] as List<dynamic>? ?? const [];
+      final changeProofs = rawChange.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : _unblindList(
+              rawSigs: rawChange,
+              outputs: blankOutputs,
+              keysets: keysets,
+            );
+
+      if (changeProofs.isNotEmpty) {
+        await vault.setProofs(
+          mintUrl,
+          [...vault.getProofs(mintUrl), ...changeProofs],
+        );
+      }
+      final feeUnits = max(0, sumProofs(meltInputs) - quoteAmount - sumProofs(changeProofs));
+      return (amountUnits: quoteAmount, feeUnits: feeUnits);
+    } catch (_) {
+      try {
+        final recovered = await _swapProofs(
+          mintUrl: mintUrl,
+          inputs: meltInputs,
+          targetAmounts: splitAmount(sumProofs(meltInputs)),
+        );
+        await vault.setProofs(
+          mintUrl,
+          [...vault.getProofs(mintUrl), ...recovered],
+        );
+      } catch (_) {
+        // already spent on mint side
+      }
+      rethrow;
+    }
+  }
+
+  /// Unifica saldos de servidores secundários para o servidor padrão via Lightning interno.
+  Future<({int movedUnits, int feeUnits, int skippedSmall, int failures})>
+      consolidateMintsToPreferred({double brlRate = CurrencyService.fallbackBrlPerWhole}) async {
+    final preferred = await getPreferredMint();
+    final trusted = await getTrustedMints();
+    final secondaries = trusted.where((m) => m != preferred).toList();
+
+    var moved = 0;
+    var fees = 0;
+    var skippedSmall = 0;
+    var failures = 0;
+
+    for (final srcMint in secondaries) {
+      final avail = sumProofs(vault.getProofs(srcMint));
+      if (avail <= 0) continue;
+
+      final reserve = max(2, (avail * 0.03).ceil());
+      if (avail <= reserve) {
+        skippedSmall += 1;
+        continue;
+      }
+      final targetUnits = avail - reserve;
+
+      try {
+        await fetchKeysets(preferred);
+        final quoteRes = await _client
+            .post(
+              Uri.parse('$preferred/v1/mint/quote/bolt11'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'amount': targetUnits,
+                'unit': 'sat',
+                'description': 'Consolidação MandaGrana',
+              }),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (quoteRes.statusCode != 200) {
+          failures += 1;
+          continue;
+        }
+        final qData = jsonDecode(quoteRes.body) as Map<String, dynamic>;
+        final pending = PendingDeposit(
+          quoteId: qData['quote'].toString(),
+          mintUrl: preferred,
+          paymentCode: qData['request'].toString(),
+          amountUnits: targetUnits,
+          amountBrl: CurrencyService.unitsToBrl(targetUnits, brlRate),
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+          expiresAt: (qData['expiry'] as num?)?.toInt(),
+        );
+        final prevPending = (await getPendingDeposits())
+            .where((d) => d.quoteId != pending.quoteId)
+            .toList();
+        await _savePendingDeposits([pending, ...prevPending]);
+
+        final meltRes = await _withWalletLock(
+          () => _meltBolt11OnMint(
+            mintUrl: srcMint,
+            bolt11: pending.paymentCode,
+            expectedUnits: targetUnits,
+          ),
+        );
+
+        final credit = await checkAndCreditDeposit(pending);
+        if (credit.status == 'paid') {
+          moved += credit.unitsCredited;
+          fees += meltRes.feeUnits;
+        } else {
+          moved += targetUnits;
+          fees += meltRes.feeUnits;
+        }
+      } catch (_) {
+        failures += 1;
+      }
+    }
+
+    return (
+      movedUnits: moved,
+      feeUnits: fees,
+      skippedSmall: skippedSmall,
+      failures: failures,
+    );
   }
 }

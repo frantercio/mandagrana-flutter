@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/app_models.dart';
@@ -8,7 +9,12 @@ import '../services/currency_service.dart';
 import '../state/app_controller.dart';
 import 'qr_scanner_screen.dart';
 
-Future<void> showReceiveSheet(BuildContext context, AppController controller) {
+Future<void> showReceiveSheet(
+  BuildContext context,
+  AppController controller, {
+  String initialTab = 'account',
+  String? initialClaimToken,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -17,14 +23,25 @@ Future<void> showReceiveSheet(BuildContext context, AppController controller) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (_) => ReceiveSheet(controller: controller),
+    builder: (_) => ReceiveSheet(
+      controller: controller,
+      initialTab: initialTab,
+      initialClaimToken: initialClaimToken,
+    ),
   );
 }
 
 class ReceiveSheet extends StatefulWidget {
-  const ReceiveSheet({super.key, required this.controller});
+  const ReceiveSheet({
+    super.key,
+    required this.controller,
+    this.initialTab = 'account',
+    this.initialClaimToken,
+  });
 
   final AppController controller;
+  final String initialTab;
+  final String? initialClaimToken;
 
   @override
   State<ReceiveSheet> createState() => _ReceiveSheetState();
@@ -33,19 +50,44 @@ class ReceiveSheet extends StatefulWidget {
 class _ReceiveSheetState extends State<ReceiveSheet> {
   final TextEditingController _claimCtrl = TextEditingController();
   final TextEditingController _extAmountCtrl = TextEditingController();
+  final TextEditingController _chargeAmountCtrl = TextEditingController();
+  final TextEditingController _chargeMemoCtrl = TextEditingController();
   final Uuid _uuid = const Uuid();
 
-  String _tab = 'account'; // 'account' | 'external' | 'claim'
+  late String _tab; // 'account' | 'external' | 'claim'
   bool _claiming = false;
   bool _creatingInvoice = false;
   String? _externalPaymentCode;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _tab = widget.initialTab;
+    if (widget.initialClaimToken != null && widget.initialClaimToken!.isNotEmpty) {
+      _claimCtrl.text = widget.initialClaimToken!;
+    }
+  }
+
+  @override
   void dispose() {
     _claimCtrl.dispose();
     _extAmountCtrl.dispose();
+    _chargeAmountCtrl.dispose();
+    _chargeMemoCtrl.dispose();
     super.dispose();
+  }
+
+  String _buildChargePayload(String accountCode) {
+    final brl = CurrencyService.parseBrlInput(_chargeAmountCtrl.text);
+    final memo = _chargeMemoCtrl.text.trim();
+    if (brl <= 0 && memo.isEmpty) return accountCode;
+    final params = <String, String>{
+      'para': accountCode,
+      if (brl > 0) 'valor': brl.toStringAsFixed(2),
+      if (memo.isNotEmpty) 'msg': memo,
+    };
+    return Uri.https('mandagrana.app', '/', params).toString();
   }
 
   void _copy(String value, String label) {
@@ -180,59 +222,119 @@ class _ReceiveSheetState extends State<ReceiveSheet> {
           ),
           const SizedBox(height: 16),
           if (_tab == 'account') ...[
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF9FAFB),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    widget.controller.profile.name,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Builder(
+              builder: (context) {
+                final payload = _buildChargePayload(accountCode);
+                final chargeBrl = CurrencyService.parseBrlInput(_chargeAmountCtrl.text);
+                final hasCharge = chargeBrl > 0 || _chargeMemoCtrl.text.trim().isNotEmpty;
+                return Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9FAFB),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Peça para outro usuário MandaGrana ler este QR Code ou informar o código da conta.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF6B7280)),
+                  child: Column(
+                    children: [
+                      Text(
+                        widget.controller.profile.name,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        hasCharge
+                            ? 'QR Code preenchido${chargeBrl > 0 ? ' com ${CurrencyService.formatBrl(chargeBrl)}' : ''}. Quem ler já cai direto no envio.'
+                            : 'Peça para outro usuário MandaGrana ler este QR Code ou informar o código da conta.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7280)),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: QrImageView(
+                          data: payload,
+                          size: 190,
+                          backgroundColor: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _chargeAmountCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(decimal: true),
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                labelText: 'Valor (opcional)',
+                                hintText: '25,00',
+                                prefixText: 'R\$ ',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _chargeMemoCtrl,
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                labelText: 'Motivo (opcional)',
+                                hintText: 'Ex: Pizza',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SelectableText(
+                        payload,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          color: Color(0xFF374151),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _copy(
+                                payload,
+                                hasCharge ? 'Link de cobrança' : 'Código da conta',
+                              ),
+                              icon: const Icon(Icons.copy, size: 17),
+                              label: const Text('Copiar'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: () async {
+                                final msg = chargeBrl > 0
+                                    ? 'Me mande ${CurrencyService.formatBrl(chargeBrl)} no MandaGrana usando este link ou código:\n\n$payload'
+                                    : 'Meu código MandaGrana para receber dinheiro:\n\n$payload';
+                                await SharePlus.instance.share(ShareParams(text: msg));
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF00A86B),
+                              ),
+                              icon: const Icon(Icons.share_outlined, size: 17),
+                              label: const Text('Compartilhar'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: QrImageView(
-                      data: accountCode,
-                      size: 190,
-                      backgroundColor: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SelectableText(
-                    accountCode,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      color: Color(0xFF374151),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => _copy(accountCode, 'Código da conta'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF00A86B),
-                    ),
-                    icon: const Icon(Icons.copy, size: 18),
-                    label: const Text('Copiar código da conta'),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ] else if (_tab == 'external') ...[
             if (_externalPaymentCode == null) ...[

@@ -11,15 +11,31 @@ import '../../widgets/auth_confirm_sheet.dart';
 import '../../widgets/avatar_badge.dart';
 import '../../widgets/qr_scanner_screen.dart';
 
+class TransferPrefill {
+  final Contact? contact;
+  final String? recipientRaw;
+  final double? amountBrl;
+  final String? memo;
+  final int nonce;
+
+  const TransferPrefill({
+    this.contact,
+    this.recipientRaw,
+    this.amountBrl,
+    this.memo,
+    this.nonce = 0,
+  });
+}
+
 class TransferTab extends StatefulWidget {
   const TransferTab({
     super.key,
     required this.controller,
-    this.initialRecipient,
+    this.initialPrefill,
   });
 
   final AppController controller;
-  final Contact? initialRecipient;
+  final TransferPrefill? initialPrefill;
 
   @override
   State<TransferTab> createState() => _TransferTabState();
@@ -38,17 +54,17 @@ class _TransferTabState extends State<TransferTab> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialRecipient != null) {
-      _applyContact(widget.initialRecipient!);
+    if (widget.initialPrefill != null) {
+      _applyPrefill(widget.initialPrefill!);
     }
   }
 
   @override
   void didUpdateWidget(covariant TransferTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialRecipient != null &&
-        widget.initialRecipient?.pk != oldWidget.initialRecipient?.pk) {
-      _applyContact(widget.initialRecipient!);
+    if (widget.initialPrefill != null &&
+        widget.initialPrefill?.nonce != oldWidget.initialPrefill?.nonce) {
+      _applyPrefill(widget.initialPrefill!);
     }
   }
 
@@ -63,6 +79,22 @@ class _TransferTabState extends State<TransferTab> {
   void _applyContact(Contact contact) {
     _selectedContact = contact;
     _recipientCtrl.text = contact.accountCode;
+    _error = null;
+  }
+
+  void _applyPrefill(TransferPrefill prefill) {
+    if (prefill.contact != null) {
+      _applyContact(prefill.contact!);
+    } else if (prefill.recipientRaw != null && prefill.recipientRaw!.isNotEmpty) {
+      _selectedContact = null;
+      _recipientCtrl.text = prefill.recipientRaw!;
+    }
+    if (prefill.amountBrl != null && prefill.amountBrl! > 0) {
+      _amountCtrl.text = prefill.amountBrl!.toStringAsFixed(2).replaceAll('.', ',');
+    }
+    if (prefill.memo != null && prefill.memo!.isNotEmpty) {
+      _memoCtrl.text = prefill.memo!;
+    }
     _error = null;
   }
 

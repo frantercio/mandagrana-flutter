@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../models/app_models.dart';
 import '../state/app_controller.dart';
+import '../widgets/avatar_badge.dart';
+import '../widgets/profile_photo_picker.dart';
 import '../widgets/qr_scanner_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -22,6 +24,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final TextEditingController _backupPassCtrl = TextEditingController();
 
   String _mode = 'create'; // 'create' | 'secret' | 'backup'
+  String? _pickedPicture;
   bool _busy = false;
   String? _error;
 
@@ -32,6 +35,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _backupCtrl.dispose();
     _backupPassCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickBackupFile() async {
+    try {
+      final text = await pickBackupJsonFromDevice();
+      if (text == null || !mounted) return;
+      setState(() {
+        _backupCtrl.text = text;
+        _error = null;
+      });
+    } catch (err) {
+      if (mounted) {
+        setState(() => _error = err.toString().replaceFirst('Exception: ', ''));
+      }
+    }
   }
 
   Future<void> _createAccount() async {
@@ -46,7 +64,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
     try {
       final id = await widget.controller.nostr.createNewIdentity();
-      final prof = UserProfile(name: name);
+      final prof = UserProfile(name: name, picture: _pickedPicture);
       await widget.controller.completeOnboarding(id, prof);
       unawaited(widget.controller.nostr.publishMyProfile(id.skHex, prof).catchError((_) {}));
     } catch (err) {
@@ -212,9 +230,59 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
                           ),
                           const SizedBox(height: 14),
+                          Center(
+                            child: Column(
+                              children: [
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(36),
+                                  onTap: () => showProfilePhotoPickerSheet(
+                                    context,
+                                    currentPicture: _pickedPicture,
+                                    onSelected: (pic) {
+                                      if (mounted) {
+                                        setState(() => _pickedPicture = pic);
+                                      }
+                                    },
+                                    onError: (msg) {
+                                      if (mounted) setState(() => _error = msg);
+                                    },
+                                  ),
+                                  child: AvatarBadge(
+                                    name: _nameCtrl.text.trim().isEmpty
+                                        ? 'MG'
+                                        : _nameCtrl.text.trim(),
+                                    picture: _pickedPicture,
+                                    size: 64,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () => showProfilePhotoPickerSheet(
+                                    context,
+                                    currentPicture: _pickedPicture,
+                                    onSelected: (pic) {
+                                      if (mounted) {
+                                        setState(() => _pickedPicture = pic);
+                                      }
+                                    },
+                                    onError: (msg) {
+                                      if (mounted) setState(() => _error = msg);
+                                    },
+                                  ),
+                                  icon: const Icon(Icons.add_a_photo_outlined, size: 16),
+                                  label: Text(
+                                    _pickedPicture == null
+                                        ? 'Adicionar foto (opcional)'
+                                        : 'Alterar foto',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           TextField(
                             controller: _nameCtrl,
                             textCapitalization: TextCapitalization.words,
+                            onChanged: (_) => setState(() {}),
                             decoration: const InputDecoration(
                               labelText: 'Seu nome ou apelido',
                               hintText: 'Ex: Maria Silva',
@@ -310,10 +378,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Cole o conteúdo do arquivo .json exportado anteriormente e digite a senha do backup.',
+                            'Selecione o arquivo .json exportado anteriormente ou cole o conteúdo abaixo e digite a senha.',
                             style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: _busy ? null : _pickBackupFile,
+                            icon: const Icon(Icons.folder_open_outlined, size: 18),
+                            label: const Text('Escolher arquivo .json do celular'),
+                          ),
+                          const SizedBox(height: 10),
                           TextField(
                             controller: _backupCtrl,
                             maxLines: 3,

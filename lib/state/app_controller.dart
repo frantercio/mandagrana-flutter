@@ -317,12 +317,82 @@ class AppController extends ChangeNotifier {
     } else {
       contacts = [contact, ...contacts];
     }
+    await _persistContacts();
+    notifyListeners();
+  }
+
+  Future<void> updateContactNickname(String pk, String newName) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return;
+    contacts = contacts
+        .map(
+          (c) => c.pk == pk
+              ? Contact(
+                  pk: c.pk,
+                  accountCode: c.accountCode,
+                  name: clean,
+                  picture: c.picture,
+                  externalHandle: c.externalHandle,
+                  pixKey: c.pixKey,
+                  acceptsPixExchange: c.acceptsPixExchange,
+                  addedAt: c.addedAt,
+                )
+              : c,
+        )
+        .toList();
+    await _persistContacts();
+    notifyListeners();
+  }
+
+  Future<void> removeContact(String pk) async {
+    contacts = contacts.where((c) => c.pk != pk).toList();
+    await _persistContacts();
+    notifyListeners();
+  }
+
+  Future<void> _persistContacts() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _contactsKey,
       jsonEncode(contacts.map((c) => c.toJson()).toList()),
     );
-    notifyListeners();
+  }
+
+  Future<({bool reclaimed, int units, String message})>
+      reclaimPendingPixWithdrawal(PendingPixWithdrawal item) async {
+    try {
+      final res = await cashu.claimDigitalMoney(item.token);
+      await cashu.removePendingPixWithdrawal(item.requestId);
+      await refreshWalletSnapshot();
+      final brlStr = CurrencyService.formatUnitsAsBrl(res.units, brlRate);
+      await notifyAndToast(
+        id: 'reclaim-${item.requestId}',
+        kind: 'info',
+        title: 'Saque Pix cancelado e devolvido',
+        body: '$brlStr voltou para o seu saldo disponível.',
+        privateBody: 'O valor do saque Pix pendente voltou para seu saldo.',
+        toastText: '$brlStr devolvido ao seu saldo!',
+      );
+      return (reclaimed: true, units: res.units, message: '$brlStr devolvido!');
+    } catch (_) {
+      await cashu.removePendingPixWithdrawal(item.requestId);
+      await refreshWalletSnapshot();
+      showNotice(
+        'O trocador ${item.exchangerName} já recebeu este valor. Confira o Pix no seu banco.',
+      );
+      return (
+        reclaimed: false,
+        units: 0,
+        message: 'Já foi resgatado pelo trocador Pix.',
+      );
+    }
+  }
+
+  Future<({int movedUnits, int feeUnits, int skippedSmall, int failures})>
+      consolidateMints() async {
+    final res = await cashu.consolidateMintsToPreferred(brlRate: brlRate);
+    await refreshWalletSnapshot();
+    return res;
   }
 
   Future<void> addTransaction(TransactionRecord tx) async {

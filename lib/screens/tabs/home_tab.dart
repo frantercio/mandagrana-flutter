@@ -2,23 +2,28 @@ import 'package:flutter/material.dart';
 
 import '../../models/app_models.dart';
 import '../../services/currency_service.dart';
+import '../../services/qr_router.dart';
 import '../../state/app_controller.dart';
 import '../../widgets/avatar_badge.dart';
 import '../../widgets/deposit_sheet.dart';
 import '../../widgets/pay_external_sheet.dart';
 import '../../widgets/pix_requests_sheet.dart';
+import '../../widgets/qr_scanner_screen.dart';
 import '../../widgets/receipt_sheet.dart';
 import '../../widgets/receive_sheet.dart';
+import 'transfer_tab.dart';
 
 class HomeTab extends StatefulWidget {
   const HomeTab({
     super.key,
     required this.controller,
     required this.onGoTransfer,
+    required this.onPrefillTransfer,
   });
 
   final AppController controller;
   final VoidCallback onGoTransfer;
+  final ValueChanged<TransferPrefill> onPrefillTransfer;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -32,6 +37,76 @@ class _HomeTabState extends State<HomeTab> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _scanUniversalQr() async {
+    final raw = await openQrScanner(context, title: 'Ler qualquer QR Code');
+    if (raw == null || !mounted) return;
+    final parsed = classifyQrPayload(raw);
+    switch (parsed.kind) {
+      case QrPayloadKind.redeemCashu:
+        await showReceiveSheet(
+          context,
+          widget.controller,
+          initialTab: 'claim',
+          initialClaimToken: parsed.raw,
+        );
+        break;
+      case QrPayloadKind.pix:
+        await showPayExternalSheet(
+          context,
+          widget.controller,
+          initialTab: 'pix',
+          initialPixKey: parsed.raw,
+        );
+        break;
+      case QrPayloadKind.externalPaymentCode:
+        await showPayExternalSheet(
+          context,
+          widget.controller,
+          initialTab: 'qr',
+          initialQrInput: parsed.raw,
+        );
+        break;
+      case QrPayloadKind.recipientOrHandle:
+        final r = parsed.recipient!;
+        widget.onPrefillTransfer(
+          TransferPrefill(
+            recipientRaw: r.accountCode ?? r.externalHandle ?? parsed.raw,
+            amountBrl: r.amountBrl,
+            memo: r.memo,
+          ),
+        );
+        break;
+      case QrPayloadKind.unknown:
+        widget.controller.showNotice('QR Code não reconhecido como cobrança ou conta.');
+        break;
+    }
+  }
+
+  Future<void> _confirmReclaimWithdrawal(PendingPixWithdrawal item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Recuperar saque Pix pendente?'),
+        content: Text(
+          'Se ${item.exchangerName} ainda não aceitou este pedido de ${CurrencyService.formatBrl(item.amountBrl)}, o valor volta para o seu saldo imediatamente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Aguardar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Tentar recuperar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await widget.controller.reclaimPendingPixWithdrawal(item);
+    }
   }
 
   List<TransactionRecord> get _filteredTx {
@@ -228,6 +303,12 @@ class _HomeTabState extends State<HomeTab> {
                 ),
                 const SizedBox(width: 8),
                 _quickBtn(
+                  icon: Icons.center_focus_strong_rounded,
+                  label: 'Ler QR',
+                  onTap: _scanUniversalQr,
+                ),
+                const SizedBox(width: 8),
+                _quickBtn(
                   icon: Icons.qr_code_scanner_rounded,
                   label: 'Pagar QR',
                   onTap: () => showPayExternalSheet(context, c, initialTab: 'qr'),
@@ -269,6 +350,52 @@ class _HomeTabState extends State<HomeTab> {
                       ),
                     ),
                     const Icon(Icons.chevron_right, color: Color(0xFFD97706)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
+          if (c.pendingPixWithdrawals.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...c.pendingPixWithdrawals.map(
+              (w) => Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFFBBF24)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.schedule_send_outlined, color: Color(0xFFB45309)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Saque Pix ${CurrencyService.formatBrl(w.amountBrl)} pendente',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                          Text(
+                            'Trocador: ${w.exchangerName} • Chave ${w.destinationPixKey}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _confirmReclaimWithdrawal(w),
+                      child: const Text('Recuperar'),
+                    ),
                   ],
                 ),
               ),

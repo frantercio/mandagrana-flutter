@@ -366,10 +366,82 @@ class _ContactsTabState extends State<ContactsTab> {
                   NostrService.shortAccountCode(ct.accountCode),
                   style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
                 ),
-                trailing: IconButton(
-                  onPressed: () => widget.onPayContact(ct),
-                  icon: const Icon(Icons.send_rounded, color: Color(0xFF00A86B)),
-                  tooltip: 'Enviar dinheiro',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: () => widget.onPayContact(ct),
+                      icon: const Icon(Icons.send_rounded, color: Color(0xFF00A86B)),
+                      tooltip: 'Enviar dinheiro',
+                    ),
+                    PopupMenuButton<String>(
+                      onSelected: (action) async {
+                        if (action == 'rename') {
+                          final ctrl = TextEditingController(text: ct.name);
+                          final newName = await showDialog<String>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Editar apelido'),
+                              content: TextField(
+                                controller: ctrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: const InputDecoration(labelText: 'Nome do contato'),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  child: const Text('Cancelar'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+                                  child: const Text('Salvar'),
+                                ),
+                              ],
+                            ),
+                          );
+                          ctrl.dispose();
+                          if (newName != null && newName.trim().isNotEmpty) {
+                            await c.updateContactNickname(ct.pk, newName);
+                            c.showNotice('Contato atualizado!');
+                          }
+                        } else if (action == 'delete') {
+                          final sure = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Remover contato?'),
+                              content: Text(
+                                'Remover ${ct.name} da sua agenda? O histórico de mensagens continua salvo.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: const Text('Cancelar'),
+                                ),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFFDC2626),
+                                  ),
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: const Text('Remover'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (sure == true) {
+                            await c.removeContact(ct.pk);
+                            c.showNotice('Contato removido.');
+                          }
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'rename', child: Text('Editar apelido')),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Remover contato', style: TextStyle(color: Color(0xFFDC2626))),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             );
@@ -396,13 +468,107 @@ class _ContactChatSheet extends StatefulWidget {
 
 class _ContactChatSheetState extends State<_ContactChatSheet> {
   final TextEditingController _msgCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
   final Uuid _uuid = const Uuid();
   bool _sending = false;
+  int _lastCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
 
   @override
   void dispose() {
     _msgCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _scrollToBottom() {
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+    }
+  }
+
+  Future<void> _sendPaymentRequest() async {
+    final id = widget.controller.identity;
+    if (id == null || _sending) return;
+    final amountCtrl = TextEditingController();
+    final memoCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Cobrar ${widget.contact.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: amountCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Valor em Reais (R\$)',
+                hintText: 'Ex: 25,00',
+                prefixText: 'R\$ ',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: memoCtrl,
+              decoration: const InputDecoration(labelText: 'Motivo (opcional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Enviar pedido'),
+          ),
+        ],
+      ),
+    );
+    final brl = CurrencyService.parseBrlInput(amountCtrl.text);
+    final memo = memoCtrl.text.trim();
+    amountCtrl.dispose();
+    memoCtrl.dispose();
+    if (ok != true || brl <= 0) return;
+
+    final link = Uri.https('mandagrana.app', '/', {
+      'para': id.accountCode,
+      'valor': brl.toStringAsFixed(2),
+      if (memo.isNotEmpty) 'msg': memo,
+    }).toString();
+    final text =
+        'Pedido de pagamento de ${CurrencyService.formatBrl(brl)}${memo.isNotEmpty ? ' ($memo)' : ''}:\n$link';
+    setState(() => _sending = true);
+    try {
+      final msgId = _uuid.v4();
+      await widget.controller.nostr.sendEncryptedChat(
+        skHex: id.skHex,
+        recipientPk: widget.contact.pk,
+        msgId: msgId,
+        text: text,
+      );
+      await widget.controller.addChatEntry(
+        ChatEntry(
+          id: msgId,
+          peerPk: widget.contact.pk,
+          direction: 'out',
+          text: text,
+          createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    } catch (err) {
+      widget.controller.showNotice(err.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   Future<void> _sendMsg() async {
@@ -483,6 +649,14 @@ class _ContactChatSheetState extends State<_ContactChatSheet> {
                         ],
                       ),
                     ),
+                    OutlinedButton(
+                      onPressed: _sending ? null : _sendPaymentRequest,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('Cobrar'),
+                    ),
+                    const SizedBox(width: 6),
                     FilledButton.icon(
                       onPressed: widget.onPay,
                       style: FilledButton.styleFrom(
@@ -495,60 +669,80 @@ class _ContactChatSheetState extends State<_ContactChatSheet> {
                 ),
                 const Divider(height: 20),
                 Expanded(
-                  child: msgs.isEmpty
-                      ? const Center(
+                  child: Builder(
+                    builder: (context) {
+                      if (msgs.length != _lastCount) {
+                        _lastCount = msgs.length;
+                        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+                      }
+                      if (msgs.isEmpty) {
+                        return const Center(
                           child: Text(
                             'Envie um recado ou pagamento privado para iniciar a conversa.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Color(0xFF6B7280), fontSize: 13),
                           ),
-                        )
-                      : ListView.builder(
-                          itemCount: msgs.length,
-                          itemBuilder: (_, idx) {
-                            final m = msgs[idx];
-                            final isOut = m.direction == 'out';
-                            return Align(
-                              alignment: isOut ? Alignment.centerRight : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 9,
-                                ),
-                                constraints: const BoxConstraints(maxWidth: 280),
-                                decoration: BoxDecoration(
-                                  color: isOut
-                                      ? const Color(0xFF00A86B)
-                                      : const Color(0xFFF3F4F6),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (m.amountBrl != null && m.amountBrl! > 0)
-                                      Text(
-                                        '${isOut ? 'Enviou' : 'Recebeu'} ${CurrencyService.formatBrl(m.amountBrl!)}',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13,
-                                          color: isOut ? Colors.white : const Color(0xFF008F5A),
-                                        ),
-                                      ),
-                                    if (m.text.isNotEmpty)
-                                      Text(
-                                        m.text,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          color: isOut ? Colors.white : const Color(0xFF111827),
-                                        ),
-                                      ),
-                                  ],
-                                ),
+                        );
+                      }
+                      return ListView.builder(
+                        controller: _scrollCtrl,
+                        itemCount: msgs.length,
+                        itemBuilder: (_, idx) {
+                          final m = msgs[idx];
+                          final isOut = m.direction == 'out';
+                          return Align(
+                            alignment: isOut ? Alignment.centerRight : Alignment.centerLeft,
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
                               ),
-                            );
-                          },
-                        ),
+                              constraints: const BoxConstraints(maxWidth: 280),
+                              decoration: BoxDecoration(
+                                color: isOut
+                                    ? const Color(0xFF00A86B)
+                                    : const Color(0xFFF3F4F6),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (m.amountBrl != null && m.amountBrl! > 0)
+                                    Text(
+                                      '${isOut ? 'Enviou' : 'Recebeu'} ${CurrencyService.formatBrl(m.amountBrl!)}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                        color: isOut ? Colors.white : const Color(0xFF008F5A),
+                                      ),
+                                    ),
+                                  if (m.text.isNotEmpty)
+                                    SelectableText(
+                                      m.text,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: isOut ? Colors.white : const Color(0xFF111827),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    CurrencyService.formatDateTime(m.createdAt),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: isOut
+                                          ? Colors.white.withValues(alpha: 0.78)
+                                          : const Color(0xFF6B7280),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Row(

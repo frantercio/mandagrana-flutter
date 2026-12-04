@@ -14,6 +14,8 @@ Future<void> showPayExternalSheet(
   BuildContext context,
   AppController controller, {
   String initialTab = 'qr', // 'qr' | 'pix'
+  String? initialQrInput,
+  String? initialPixKey,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -26,6 +28,8 @@ Future<void> showPayExternalSheet(
     builder: (_) => PayExternalSheet(
       controller: controller,
       initialTab: initialTab,
+      initialQrInput: initialQrInput,
+      initialPixKey: initialPixKey,
     ),
   );
 }
@@ -35,10 +39,14 @@ class PayExternalSheet extends StatefulWidget {
     super.key,
     required this.controller,
     this.initialTab = 'qr',
+    this.initialQrInput,
+    this.initialPixKey,
   });
 
   final AppController controller;
   final String initialTab;
+  final String? initialQrInput;
+  final String? initialPixKey;
 
   @override
   State<PayExternalSheet> createState() => _PayExternalSheetState();
@@ -68,10 +76,19 @@ class _PayExternalSheetState extends State<PayExternalSheet> {
   void initState() {
     super.initState();
     _tab = widget.initialTab;
+    if (widget.initialQrInput != null && widget.initialQrInput!.isNotEmpty) {
+      _qrInputCtrl.text = widget.initialQrInput!;
+    }
+    if (widget.initialPixKey != null && widget.initialPixKey!.isNotEmpty) {
+      _pixKeyCtrl.text = widget.initialPixKey!;
+    }
     if (widget.controller.pixBridgeUrl.isNotEmpty) {
       _pixMode = 'bridge';
     }
     _loadExchangers();
+    if (LnurlService.isPaymentCode(_qrInputCtrl.text)) {
+      _estimateQr();
+    }
   }
 
   @override

@@ -22,7 +22,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
-  Contact? _transferRecipient;
+  TransferPrefill? _transferPrefill;
+  int _prefillCounter = 0;
   bool _promptedFirstPin = false;
 
   @override
@@ -42,8 +43,23 @@ class _HomeScreenState extends State<HomeScreen> {
   void _goToTransfer([Contact? contact]) {
     setState(() {
       if (contact != null) {
-        _transferRecipient = contact;
+        _prefillCounter += 1;
+        _transferPrefill = TransferPrefill(contact: contact, nonce: _prefillCounter);
       }
+      _tabIndex = 1;
+    });
+  }
+
+  void _prefillAndGoTransfer(TransferPrefill prefill) {
+    setState(() {
+      _prefillCounter += 1;
+      _transferPrefill = TransferPrefill(
+        contact: prefill.contact,
+        recipientRaw: prefill.recipientRaw,
+        amountBrl: prefill.amountBrl,
+        memo: prefill.memo,
+        nonce: _prefillCounter,
+      );
       _tabIndex = 1;
     });
   }
@@ -65,8 +81,12 @@ class _HomeScreenState extends State<HomeScreen> {
       animation: c,
       builder: (context, _) {
         final pages = [
-          HomeTab(controller: c, onGoTransfer: () => _goToTransfer()),
-          TransferTab(controller: c, initialRecipient: _transferRecipient),
+          HomeTab(
+            controller: c,
+            onGoTransfer: () => _goToTransfer(),
+            onPrefillTransfer: _prefillAndGoTransfer,
+          ),
+          TransferTab(controller: c, initialPrefill: _transferPrefill),
           ContactsTab(controller: c, onPayContact: _goToTransfer),
           AccountTab(controller: c),
         ];
