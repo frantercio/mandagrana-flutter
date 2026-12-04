@@ -174,7 +174,7 @@ Future<void> showProfilePhotoPickerSheet(
               ),
               onTap: () {
                 Navigator.of(ctx).pop();
-                unawaited(onSelected(null));
+                unawaited(Future.sync(() => onSelected(null)));
               },
             ),
         ],
